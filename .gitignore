@@ -1,6 +1,7 @@
-# Só o molas.py e o analise_complementar.py vão para o repositório. Ficam fora: conferencia.py e referencias.md (conferência local),
-# a planilha, a pasta saidas/ (gerada pelo programa), os ambientes virtuais e o cache do Python.
+# Só o molas.py, o analise_complementar.py e o etapa2_modelo.py vão para o repositório. Ficam fora: conferencia.py e referencias.md (conferência local),
+# as planilhas (nossa e dos outros grupos), a pasta saidas/ (gerada pelo programa), os ambientes virtuais e o cache do Python.
 /*
 !/molas.py
 !/analise_complementar.py
+!/etapa2_modelo.py
 !/.gitignore
