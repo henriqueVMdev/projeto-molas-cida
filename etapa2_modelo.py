@@ -45,6 +45,14 @@ MOLAS_PEDIDAS = {
 }
 NIVEL_CONFIANCA = 0.95
 
+# Mola escolhida pelo grupo (a que foi produzida). Não é a primeira da busca: a busca põe em primeiro a de maior
+# força por grama entre as de dutilidade mais perto de 10% (h 2,2; t 4,51; n 4; Ltot 27,75), mas o grupo ficou com
+# outra do mesmo empate de dutilidade: a mola 101 (h 3; n 3; Ltot 39,22; ensaiada: K 0,117 e A 21,5%) com a altura
+# reduzida de 5,94 para o mínimo de 4,0 mm e o Ltot levado a 39,8 mm para a rigidez fechar em 0,075. Motivo: fica
+# colada numa mola real, e o efeito da altura foi visto direto nos dados (pares 107 × 101 e 42 × 37). Custo: a
+# previsão de K, A e força é praticamente a mesma da primeira da busca, mas a massa é cerca de 30% maior.
+MOLA_ESCOLHIDA = {'h': 3.0, 't': 4.0, 'L': 15.9, 'n': 3, 'Ltot': 39.8}
+
 K_ALVO = 0.075   #kgf/mm
 A_ALVO = 0.10    #fração de C
 
@@ -378,11 +386,11 @@ print(f"Dutilidade prevista: de {aprovadas['A'].min():.1%} a {aprovadas['A'].max
 colunas = ['h', 't', 'n', 'L', 'Ltot', 'C', 'K', 'A', 'forca', 'm', 'forca_por_massa', 'esbeltez']
 print(aprovadas[colunas].head(10).round(3).to_string(index=False))
 melhor = aprovadas.iloc[0]
-print("\nMola sugerida:")
+print("\nMola sugerida pela busca (a primeira da lista):")
 print("  geometria: " + ", ".join(f"{v} = {melhor[v]:.2f}" for v in ['h', 't', 'n', 'L', 'Ltot']) + " (mm)")
 for saida in ['K', 'A', 'forca', 'm', 'C']:
     print(f"  {NOMES[saida]:26s} previsto {melhor[saida]:.4g}  (erro médio de validação: ±{modelos[saida]['erro_validacao']:.0%})")
-print("\nConta passo a passo da mola sugerida:")
+print("\nConta passo a passo da mola sugerida pela busca:")
 for saida in ['K', 'A']:
     conta_passo_a_passo(saida, melhor)
 aprovadas.to_csv(os.path.join(PASTA_SAIDAS, 'molas_aprovadas.csv'), index=False, decimal=',', sep=';')
@@ -473,6 +481,23 @@ for nome, medidas in MOLAS_PEDIDAS.items():
     print("  Fora da faixa ensaiada: " + ("; ".join(fora_da_faixa) + " -> extrapolação" if fora_da_faixa else "nada, previsão dentro da faixa"))
     linhas_pedidas.append({'mola': nome, **linha, 'fora_da_faixa': "; ".join(fora_da_faixa)})
 pd.DataFrame(linhas_pedidas).to_csv(os.path.join(PASTA_SAIDAS, 'molas_pedidas_previsao.csv'), index=False, decimal=',', sep=';')
+
+# Mola escolhida pelo grupo: previsão com intervalo de 95% e posição que ela teria na lista da busca.
+escolhida = {**MOLA_ESCOLHIDA, 'esbeltez': MOLA_ESCOLHIDA['Ltot'] / MOLA_ESCOLHIDA['h']}
+print("\n=== Mola escolhida pelo grupo (produzida) ===")
+print("  geometria: " + ", ".join(f"{v} = {MOLA_ESCOLHIDA[v]:g}" for v in MOLA_ESCOLHIDA) + " (mm)")
+for saida in ['K', 'A', 'forca', 'm', 'C']:
+    previsto, minimo, maximo = intervalo_previsao(modelos[saida], escolhida)
+    escolhida[saida] = previsto
+    print(f"  {NOMES[saida]:26s} {previsto:.4g}   (95%: {minimo:.4g} a {maximo:.4g})")
+faixa_escolhida = round(abs(escolhida['A'] - A_ALVO) / 0.005)
+posicao = 1 + ((aprovadas['faixa_A'] < faixa_escolhida) |
+               ((aprovadas['faixa_A'] == faixa_escolhida) & (aprovadas['forca_por_massa'] > escolhida['forca'] / escolhida['m']))).sum()
+print(f"  Na lista da busca ela ficaria em {posicao}º lugar: mesma faixa de dutilidade da primeira, desempate por força ÷ massa.")
+print(f"  Diferença para a primeira da busca: massa {escolhida['m'] / melhor['m'] - 1:+.0%}, força {escolhida['forca'] / melhor['forca'] - 1:+.0%}, "
+      f"dutilidade {escolhida['A'] - melhor['A']:+.1%} (pontos)")
+conta_passo_a_passo('K', escolhida)
+conta_passo_a_passo('A', escolhida)
 
 # Uso interativo: python etapa2_modelo.py --prever
 if '--prever' in sys.argv:
