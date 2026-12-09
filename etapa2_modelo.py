@@ -23,19 +23,16 @@ from scipy import stats
 # ---------------------------------------------------------------------------------------------------------
 ARQUIVO = "CIDA_Dados_Complementares.xlsx"
 # Molas de outros grupos da turma, para diminuir o overfitting (no máximo 3 por grupo). Ficam na mesma planilha,
-# nas abas outros_grupos_medidas e outros_grupos_ensaios (todas as molas que recebemos, menos as do professor,
-# que já estão na tabela1). Cada entrada: grupo e lista de IDs usados (None = todas). Antes de entrar no ajuste, as molas novas são previstas pelo modelo feito só com as 17
-# molas originais.
-# Grupo 2 (7 molas novas): entram 52, 34 e 39. Ficaram fora 76 (L = 10 incompatível com
-# Ltot = 47,82, e rigidez do último ponto 22% abaixo das anteriores), 35 e 77 (último ponto 24% e 22% abaixo:
-# plastificaram antes de quebrar, como a 56) e 57 (perfil parecido com 105 e 112, que já temos).
-# Grupo 3 (7 molas novas): entra só a 42, a única que passa em todas as conferências.
-# 33: n = 7 (fora dos limites) e C ÷ n incompatível com o h; 59: Ltot (15,41) quase igual a L (15,1), geometria
-# impossível; 68: C ÷ n e Ltot − L apontam h diferentes (≈2,9 e ≈2,5) e o ensaio tem só 4 pontos, com o último 12%
-# abaixo; 98: C ÷ n e Ltot − L discordam e a rigidez cai 15% ao longo do ensaio; 78 e 88: L (≈52) quase igual a
-# Ltot, outra forma de medir L, e a 88 ainda tem C = 250 fora do padrão C ÷ n. A 78 e a 88 podem entrar se o
-# grupo 3 confirmar como mediu L.
-OUTROS_GRUPOS = {'grupo 1': None, 'grupo 2': [52, 34, 39], 'grupo 3': [42]}
+# nas abas outros_grupos_medidas e outros_grupos_ensaios, só as 6 usadas: 32 e 37 (grupo 1), 52, 34 e 39 (grupo 2)
+# e 42 (grupo 3). Antes de entrar no ajuste, elas são previstas pelo modelo feito só com as 17 molas originais.
+# As outras molas recebidas ficaram fora da planilha:
+# Grupo 2: 76 (L = 10 incompatível com Ltot = 47,82, e rigidez do último ponto 22% abaixo das anteriores), 35 e 77
+# (último ponto 24% e 22% abaixo: plastificaram antes de quebrar, como a 56) e 57 (perfil parecido com 105 e 112,
+# que já temos).
+# Grupo 3: 33: n = 7 (fora dos limites) e C ÷ n incompatível com o h; 59: Ltot (15,41) quase igual a L (15,1),
+# geometria impossível; 68: C ÷ n e Ltot − L apontam h diferentes (≈2,9 e ≈2,5) e o ensaio tem só 4 pontos, com o
+# último 12% abaixo; 98: C ÷ n e Ltot − L discordam e a rigidez cai 15% ao longo do ensaio; 78 e 88: L (≈52) quase
+# igual a Ltot, outra forma de medir L, e a 88 ainda tem C = 250 fora do padrão C ÷ n.
 PASTA_SAIDAS = os.path.join("saidas", "etapa2")
 IDS_PROFESSOR = [107, 101, 111, 82, 94, 113, 105, 112, 122]
 
@@ -104,16 +101,11 @@ ensaios = pd.read_excel(ARQUIVO, sheet_name="tabela2", usecols="B:D", header=1)
 dados['origem'] = np.where(dados['ID'].isin(IDS_PROFESSOR), 'professor', 'grupo')
 
 
-# Molas dos outros grupos: entram só as escolhidas em OUTROS_GRUPOS, com os pontos do ensaio de cada uma.
+# Molas dos outros grupos, com os pontos do ensaio de cada uma.
 medidas_outros = pd.read_excel(ARQUIVO, sheet_name="outros_grupos_medidas")
 ensaios_outros = pd.read_excel(ARQUIVO, sheet_name="outros_grupos_ensaios")
-for nome_grupo, ids_usados in OUTROS_GRUPOS.items():
-    medidas = medidas_outros[medidas_outros['grupo'] == nome_grupo]
-    if ids_usados is not None:
-        medidas = medidas[medidas['ID'].isin(ids_usados)]
-    ensaio = ensaios_outros[ensaios_outros['ID'].isin(medidas['ID'])][['ID', 'carga', 'alongamento']]
-    dados = pd.concat([dados, medidas.drop(columns='grupo').assign(origem=nome_grupo)], ignore_index=True)
-    ensaios = pd.concat([ensaios, ensaio], ignore_index=True)
+dados = pd.concat([dados, medidas_outros.rename(columns={'grupo': 'origem'})], ignore_index=True)
+ensaios = pd.concat([ensaios, ensaios_outros[['ID', 'carga', 'alongamento']]], ignore_index=True)
 ORIGINAIS = dados['origem'].isin(['grupo', 'professor'])
 ensaios['rigidez_ponto'] = ensaios['carga'] / ensaios['alongamento']
 por_mola = ensaios.groupby('ID')
