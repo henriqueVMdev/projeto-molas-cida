@@ -81,7 +81,7 @@ EMPATE_ERRO = 0.005   #modelos com erro de validação a menos de 0,5 ponto do m
 # referência. Para K, o conjunto (h, t, n, Ltot) vem da teoria de viga usada na etapa 1. Para A, a esbeltez
 # Ltot/h foi a variável mais ligada à dutilidade na etapa 1 (r = +0,80).
 CANDIDATOS = {
-    'K': [['h', 'L', 'm'], ['h', 't', 'L', 'n'], ['h', 't', 'n', 'Ltot'], ['h', 't', 'L', 'n', 'Ltot']],
+    'K': [['h', 'L', 'm'], ['h', 't', 'L', 'n'], ['h', 't', 'n', 'Ltot'], ['h', 't', 'L', 'n', 'Ltot'], ['h', 't', 'Ltot']],
     'A': [['h', 'L', 'm'], ['esbeltez'], ['h', 'Ltot'], ['esbeltez', 'n'], ['h', 'n', 'Ltot'], ['h', 't', 'L', 'n', 'Ltot']],
     'forca': [['h', 't', 'Ltot'], ['h', 't', 'n', 'Ltot']],
     'm': [['h', 't', 'n', 'Ltot'], ['h', 't', 'L', 'n', 'Ltot']],
@@ -498,6 +498,73 @@ print(f"  Diferença para a primeira da busca: massa {escolhida['m'] / melhor['m
       f"dutilidade {escolhida['A'] - melhor['A']:+.1%} (pontos)")
 conta_passo_a_passo('K', escolhida)
 conta_passo_a_passo('A', escolhida)
+
+# Mola indicada pelo modelo (primeira da busca), com intervalo de 95%, para comparar com a entregue (Tabela 8).
+indicada = {v: melhor[v] for v in ['h', 't', 'L', 'n', 'Ltot']}
+indicada['esbeltez'] = indicada['Ltot'] / indicada['h']
+print("\n=== Mola indicada pelo modelo (primeira da busca) ===")
+print("  geometria: " + ", ".join(f"{v} = {indicada[v]:.2f}" for v in ['h', 't', 'n', 'L', 'Ltot']) + " (mm)")
+for saida in ['K', 'A', 'forca', 'm', 'C']:
+    previsto, minimo, maximo = intervalo_previsao(modelos[saida], indicada)
+    print(f"  {NOMES[saida]:26s} {previsto:.4g}   (95%: {minimo:.4g} a {maximo:.4g})")
+
+# Por que 10% de dutilidade não é alcançável: esbeltez que o modelo de A pede para 10%, menor esbeltez que o
+# desenho permite (L mínimo e Ltot = L + curvas) e menor dutilidade com K = 0,075 só nos limites do professor.
+print("\n=== Por que 10% de dutilidade não é alcançável ===")
+modelo_A = modelos['A']
+coef_A = dict(zip(modelo_A['variaveis'], modelo_A['regressao'].coef_))
+if set(coef_A) == {'esbeltez', 'n'}:
+    for n_ in range(LIMITES['n'][0], LIMITES['n'][1] + 1):
+        esbeltez_10 = np.exp((np.log(A_ALVO) - modelo_A['regressao'].intercept_ - coef_A['n'] * np.log(n_)) / coef_A['esbeltez'])
+        print(f"  Para A = {A_ALVO:.0%} com n = {n_}, o modelo pede esbeltez de {esbeltez_10:.1f}")
+h_max = LIMITES['h'][1]
+print(f"  Menor esbeltez que o desenho permite (L >= {LIMITES['L'][0]:g} mm, Ltot = L + {CURVAS_POR_H:.2f}·h, h = {h_max:g} mm): "
+      f"{(LIMITES['L'][0] + CURVAS_POR_H * h_max) / h_max:.1f}")
+so_limites = candidatas['t'].between(*LIMITES['t']) & candidatas['L'].between(*LIMITES['L']) & candidatas['C'].between(*LIMITES['C'])
+menor_A = candidatas[so_limites].sort_values('A').iloc[0]
+print(f"  Menor dutilidade com K = {K_ALVO} só nos limites do professor (sem exigir a faixa ensaiada): {menor_A['A']:.1%} "
+      f"(h = {menor_A['h']:g}, t = {menor_A['t']:.2f}, n = {menor_A['n']:g}, Ltot = {menor_A['Ltot']:g}, esbeltez = {menor_A['esbeltez']:.1f})")
+print(f"  Com a faixa ensaiada (busca usada): {aprovadas['A'].min():.1%}")
+
+# Rigidez calculada de dois jeitos em todas as molas: média de carga ÷ alongamento (principal) e reta pela origem.
+reta_origem = ensaios.groupby('ID').apply(lambda e: (e['carga'] @ e['alongamento']) / (e['alongamento'] @ e['alongamento']))
+dif_formas = (reta_origem / dados.set_index('ID')['K'] - 1).abs()
+print(f"\n=== Rigidez por média × reta pela origem: maior diferença nas 23 molas = {dif_formas.max():.1%} (mola {dif_formas.idxmax()}) ===")
+
+# Teste com mais variáveis: modelo das 17 originais com 7 variáveis, previsto nas 6 molas novas.
+for variaveis in [['h', 't', 'n', 'Ltot'], ['h', 't', 'L', 'n', 'Ltot', 'C', 'm']]:
+    X17 = np.log(dados[ORIGINAIS][variaveis]); regressao = LinearRegression().fit(X17, np.log(dados[ORIGINAIS]['K']))
+    previsto_novas = np.exp(regressao.predict(np.log(dados[~ORIGINAIS][variaveis])))
+    print(f"  {len(variaveis)} variáveis ({', '.join(variaveis)}): R² no ajuste = {regressao.score(X17, np.log(dados[ORIGINAIS]['K'])):.4f} | "
+          f"erro nas 6 novas = {np.mean(np.abs(previsto_novas / dados[~ORIGINAIS]['K'].to_numpy() - 1)):.1%}")
+
+# Ensaio da mola entregue (seção 4.6). O último ponto é a plastificação; o ensaio seguiu até 3,5 kgf sem alongamento
+# registrado, então a dutilidade aqui é um limite inferior da dutilidade na ruptura.
+ENSAIO_ENTREGUE = pd.DataFrame({'carga': [0.250, 0.400, 0.600, 0.850, 2.135], 'alongamento': [3.71, 5.75, 8.33, 11.78, 26.57]})
+MEDIDAS_ENTREGUE = {'C': 123.03, 'm': 5.9}
+K_entregue = (ENSAIO_ENTREGUE['carga'] / ENSAIO_ENTREGUE['alongamento']).mean()
+K_entregue_reta = (ENSAIO_ENTREGUE['carga'] @ ENSAIO_ENTREGUE['alongamento']) / (ENSAIO_ENTREGUE['alongamento'] @ ENSAIO_ENTREGUE['alongamento'])
+medido_entregue = {'K': K_entregue, 'A': ENSAIO_ENTREGUE['alongamento'].iloc[-1] / MEDIDAS_ENTREGUE['C'],
+                   'forca': ENSAIO_ENTREGUE['carga'].iloc[-1], 'm': MEDIDAS_ENTREGUE['m'], 'C': MEDIDAS_ENTREGUE['C']}
+print("\n=== Ensaio da mola entregue: medido × previsto ===")
+for saida, medido in medido_entregue.items():
+    previsto, minimo, maximo = intervalo_previsao(modelos[saida], escolhida)
+    print(f"  {NOMES[saida]:26s} medido {medido:.4g} | previsto {previsto:.4g} (95%: {minimo:.4g} a {maximo:.4g}) | diferença {medido / previsto - 1:+.1%}")
+print(f"  Rigidez pela reta pela origem: {K_entregue_reta:.4f} ({K_entregue_reta / escolhida['K'] - 1:+.1%} do previsto; "
+      f"{K_entregue_reta / K_entregue - 1:+.1%} em relação à média) | alvo do professor: K = {K_ALVO}, A = {A_ALVO:.0%}")
+
+# Ensaio das molas 1 e 2 feito pelo professor (seção 4.7).
+RESULTADOS_PROFESSOR = {'Mola 1': {'K': 0.0281, 'A': 0.5157}, 'Mola 2': {'K': 0.0087, 'A': 0.6055}}
+print("\n=== Molas 1 e 2: medido pelo professor × previsto ===")
+erros_novas = {'K': [medido_entregue['K'] / escolhida['K'] - 1], 'A': [medido_entregue['A'] / escolhida['A'] - 1]}
+for nome, medidas in MOLAS_PEDIDAS.items():
+    linha = {**medidas, 'esbeltez': medidas['Ltot'] / medidas['h']}
+    for saida in ['K', 'A']:
+        previsto, minimo, maximo = intervalo_previsao(modelos[saida], linha)
+        medido = RESULTADOS_PROFESSOR[nome][saida]
+        erros_novas[saida].append(medido / previsto - 1)
+        print(f"  {nome} {NOMES[saida]:26s} medido {medido:.4g} | previsto {previsto:.4g} (95%: {minimo:.4g} a {maximo:.4g}) | diferença {medido / previsto - 1:+.1%}")
+print("  Erro médio nas 3 molas ensaiadas depois do ajuste: " + " | ".join(f"{s}: {np.mean(np.abs(e)):.1%}" for s, e in erros_novas.items()))
 
 # Uso interativo: python etapa2_modelo.py --prever
 if '--prever' in sys.argv:
