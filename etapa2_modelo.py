@@ -552,6 +552,11 @@ for saida, medido in medido_entregue.items():
     print(f"  {NOMES[saida]:26s} medido {medido:.4g} | previsto {previsto:.4g} (95%: {minimo:.4g} a {maximo:.4g}) | diferença {medido / previsto - 1:+.1%}")
 print(f"  Rigidez pela reta pela origem: {K_entregue_reta:.4f} ({K_entregue_reta / escolhida['K'] - 1:+.1%} do previsto; "
       f"{K_entregue_reta / K_entregue - 1:+.1%} em relação à média) | alvo do professor: K = {K_ALVO}, A = {A_ALVO:.0%}")
+como_impressa = {**MOLA_ESCOLHIDA, 't': 4.11, 'L': 15.98, 'Ltot': 39.7}  # altura e largura medidas na mola entregue
+como_impressa['esbeltez'] = como_impressa['Ltot'] / como_impressa['h']
+K_impressa, K_impressa_min, K_impressa_max = intervalo_previsao(modelos['K'], como_impressa)
+print(f"  Com a altura e a largura medidas (t = 4,11; Ltot = 39,7): K previsto {K_impressa:.4f} (95%: {K_impressa_min:.4f} a {K_impressa_max:.4f}) | "
+      f"diferença {K_entregue / K_impressa - 1:+.1%}")
 
 # Ensaio das molas 1 e 2 feito pelo professor (seção 4.7).
 RESULTADOS_PROFESSOR = {'Mola 1': {'K': 0.0281, 'A': 0.5157}, 'Mola 2': {'K': 0.0087, 'A': 0.6055}}
@@ -565,6 +570,19 @@ for nome, medidas in MOLAS_PEDIDAS.items():
         erros_novas[saida].append(medido / previsto - 1)
         print(f"  {nome} {NOMES[saida]:26s} medido {medido:.4g} | previsto {previsto:.4g} (95%: {minimo:.4g} a {maximo:.4g}) | diferença {medido / previsto - 1:+.1%}")
 print("  Erro médio nas 3 molas ensaiadas depois do ajuste: " + " | ".join(f"{s}: {np.mean(np.abs(e)):.1%}" for s, e in erros_novas.items()))
+
+# Intervalo de confiança de 95% dos expoentes dos modelos finais de rigidez e dutilidade (seção 4.4): erro padrão de
+# cada coeficiente pela fórmula da regressão, s² · diag((XᵀX)⁻¹), com o t de Student.
+print("\n=== Intervalo de confiança de 95% dos expoentes (modelos finais) ===")
+for saida in ['K', 'A']:
+    modelo = modelos[saida]
+    X1 = np.column_stack([np.ones(len(modelo['X'])), modelo['X']])
+    residuos = modelo['y'] - modelo['regressao'].predict(modelo['X'])
+    graus = len(X1) - X1.shape[1]
+    erro_padrao = np.sqrt(np.sum(residuos**2) / graus * np.diag(np.linalg.inv(X1.T @ X1)))[1:]
+    t_critico = stats.t.ppf(0.5 + NIVEL_CONFIANCA / 2, graus)
+    for variavel, expoente, ep in zip(modelo['variaveis'], modelo['regressao'].coef_, erro_padrao):
+        print(f"  {NOMES[saida]:26s} {variavel:9s} {expoente:+.3f}   (95%: {expoente - t_critico * ep:+.2f} a {expoente + t_critico * ep:+.2f})")
 
 # Uso interativo: python etapa2_modelo.py --prever
 if '--prever' in sys.argv:
